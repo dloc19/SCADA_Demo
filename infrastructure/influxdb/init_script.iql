@@ -1,0 +1,48 @@
+# InfluxDB Initialization Script
+
+# Create organization (if not exists)
+CREATE ORG scada_org
+
+# Create bucket for sensor data
+CREATE BUCKET scada_data --org scada_org --retention 30d
+
+# Create API token for authentication
+CREATE TOKEN admin-token --all-access --org scada_org
+
+# Create measurements with tags and fields
+# Temperature measurement
+CREATE MEASUREMENT temperature IN scada_org USING scada_data
+  WITH TAG device_id
+    AND TAG location
+    AND FIELD value FLOAT
+
+# Pressure measurement  
+CREATE MEASUREMENT pressure IN scada_org USING scada_data
+  WITH TAG device_id
+    AND TAG location
+    AND FIELD value FLOAT
+
+# Vibration measurement
+CREATE MEASUREMENT vibration IN scada_org USING scada_data
+  WITH TAG device_id
+    AND TAG location
+    AND FIELD value FLOAT
+
+# Humidity measurement
+CREATE MEASUREMENT humidity IN scada_org USING scada_data
+  WITH TAG device_id
+    AND TAG location
+    AND FIELD value FLOAT
+
+# Power measurement
+CREATE MEASUREMENT power IN scada_org USING scada_data
+  WITH TAG device_id
+    AND TAG location
+    AND FIELD value FLOAT
+
+# Status/Alarms
+CREATE MEASUREMENT alarms IN scada_org USING scada_data
+  WITH TAG device_id
+    AND TAG alarm_type
+    AND FIELD severity STRING
+    AND FIELD message STRING

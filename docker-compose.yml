@@ -1,0 +1,137 @@
+version: '3.8'
+
+services:
+  # MQTT Broker
+  mosquitto:
+    image: eclipse-mosquitto:latest
+    container_name: scada_mosquitto
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./infrastructure/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf
+      - mosquitto_data:/mosquitto/data
+      - mosquitto_logs:/mosquitto/log
+    environment:
+      - ALLOW_ANONYMOUS=true
+    networks:
+      - scada_network
+    restart: unless-stopped
+
+  # Time-Series Database
+  influxdb:
+    image: influxdb:2.7-alpine
+    container_name: scada_influxdb
+    ports:
+      - "8086:8086"
+    volumes:
+      - ./infrastructure/influxdb/init_script.iql:/docker-entrypoint-initdb.d/init.iql
+      - influxdb_data:/var/lib/influxdb2
+    environment:
+      - INFLUXDB_DB=scada_data
+      - INFLUXDB_ADMIN_USER=admin
+      - INFLUXDB_ADMIN_PASSWORD=scada_password
+      - INFLUXDB_HTTP_AUTH_ENABLED=true
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=admin
+      - DOCKER_INFLUXDB_INIT_PASSWORD=scada_password
+      - DOCKER_INFLUXDB_INIT_ORG=scada_org
+      - DOCKER_INFLUXDB_INIT_BUCKET=scada_data
+      - DOCKER_INFLUXDB_INIT_RETENTION=30d
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=scada_admin_token
+    networks:
+      - scada_network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # FastAPI Backend
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: scada_backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/src:/app/src
+    environment:
+      - INFLUXDB_URL=http://influxdb:8086
+      - INFLUXDB_ORG=scada_org
+      - INFLUXDB_BUCKET=scada_data
+      - INFLUXDB_TOKEN=scada_admin_token
+      - MQTT_BROKER_HOST=mosquitto
+      - MQTT_BROKER_PORT=1883
+      - API_ENV=development
+    depends_on:
+      - mosquitto
+      - influxdb
+    networks:
+      - scada_network
+    restart: unless-stopped
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # ReactJS Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: scada_frontend
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend/src:/app/src
+    environment:
+      - REACT_APP_API_URL=http://localhost:8000
+      - REACT_APP_WS_URL=ws://localhost:8000/ws
+    depends_on:
+      - backend
+    networks:
+      - scada_network
+    restart: unless-stopped
+
+  # Edge Simulator (Optional)
+  edge_simulator:
+    build:
+      context: ./edge_simulator
+      dockerfile: Dockerfile
+    container_name: scada_edge_simulator
+    environment:
+      - MQTT_BROKER_HOST=mosquitto
+      - MQTT_BROKER_PORT=1883
+      - SIMULATOR_INTERVAL=5
+    depends_on:
+      - mosquitto
+    networks:
+      - scada_network
+    restart: unless-stopped
+
+  # Grafana (Optional)
+  grafana:
+    image: grafana/grafana:latest
+    container_name: scada_grafana
+    ports:
+      - "3001:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_INSTALL_PLUGINS=grafana-piechart-panel
+    depends_on:
+      - influxdb
+    networks:
+      - scada_network
+    restart: unless-stopped
+
+networks:
+  scada_network:
+    driver: bridge
+
+volumes:
+  mosquitto_data:
+  mosquitto_logs:
+  influxdb_data:
+  grafana_data:
